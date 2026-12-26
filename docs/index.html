@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Микшер инструментов</title>
+<meta name="description" content="Разделите песню на вокал, ударные, бас, гитару, пианино и синтезатор и настройте громкость каждого. Работает прямо в браузере.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='5' fill='%2347596a'/><path d='M9 5v22M16 5v22M23 5v22' stroke='%231f2b34' stroke-width='3'/><rect x='5' y='17' width='8' height='5' fill='%23f0ebdd'/><rect x='12' y='8' width='8' height='5' fill='%23ee6a50'/><rect x='19' y='13' width='8' height='5' fill='%2379bfe6'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="rail">
+  <button id="add" class="primary">Добавить песню</button>
+  <input id="file" type="file" accept="audio/*,video/*,.flac,.m4a,.ogg,.opus,.wma" multiple hidden>
+  <ul id="songs" aria-label="Песни"></ul>
+  <p id="about" class="about" hidden></p>
+</aside>
+
+<main class="desk">
+  <header>
+    <h1 id="title">Микшер инструментов</h1>
+    <button id="reset" class="plain" disabled>Вернуть исходную громкость</button>
+  </header>
+
+  <section class="tracks" id="tracks">
+    <div class="notice" id="notice" role="status"></div>
+  </section>
+
+  <footer>
+    <button id="play" class="play" disabled aria-label="Играть">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path id="playicon" d="M7 4l13 8-13 8z"/></svg>
+    </button>
+    <output id="time" class="time">0:00 / 0:00</output>
+    <label class="master">Общая громкость
+      <input id="master" class="fader" type="range" min="0" max="100" value="100">
+    </label>
+    <div class="save">
+      <span>Скачать микс</span>
+      <button data-mix="mp3" disabled>MP3</button>
+      <button data-mix="wav" disabled>WAV</button>
+    </div>
+  </footer>
+</main>
+<div id="toast" role="alert" hidden></div>
+<script src="backend.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

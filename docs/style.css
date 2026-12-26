@@ -1,0 +1,109 @@
+/* Панель старого студийного пульта: серо-синяя эмаль, светлая гравировка,
+   цветные колпачки фейдеров. */
+:root {
+  --panel: #47596a;
+  --panel-dark: #3a4a59;
+  --well: #24313c;
+  --line: #5d7183;
+  --legend: #f3f1e8;
+  --legend-soft: #c5d0d8;
+  --alarm: #ffb8a6;
+  --cap: #f0ebdd;
+  font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
+  color: var(--legend);
+  background: var(--panel);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: 236px minmax(0, 1fr); font-size: 15px; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+button:disabled { cursor: default; opacity: .45; }
+:focus-visible { outline: 2px solid #ffd479; outline-offset: 2px; }
+
+/* Список песен */
+.rail { background: var(--panel-dark); padding: 20px 12px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.primary { background: var(--legend); color: #22303b; padding: 11px 16px; border-radius: 4px; font-weight: 600; }
+.primary:hover { background: #fff; }
+#songs { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+#songs li { position: relative; display: flex; align-items: center; border-radius: 4px; }
+#songs li:hover { background: #ffffff0f; }
+#songs li.current { background: var(--panel); }
+#songs .open { flex: 1; min-width: 0; text-align: left; padding: 9px 4px 9px 10px; }
+#songs .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#songs .state { display: block; font-size: 13px; color: var(--legend-soft); margin-top: 2px; }
+#songs .state.bad { color: var(--alarm); }
+#songs .remove { width: 32px; height: 32px; font-size: 19px; line-height: 1; color: var(--legend-soft); border-radius: 4px; }
+#songs .remove:hover { color: var(--legend); background: #ffffff1a; }
+
+.about { margin: auto 10px 0; font-size: 13px; line-height: 1.45; color: var(--legend-soft); }
+.about a { color: var(--legend); text-underline-offset: 3px; }
+
+/* Пульт */
+.desk { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 20px 24px 0; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; margin-bottom: 14px; }
+h1 { margin: 0; font-size: 27px; font-weight: 600; font-stretch: 85%; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plain { color: var(--legend-soft); padding: 4px 0; white-space: nowrap; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line); }
+.plain:hover:enabled { color: var(--legend); }
+
+.tracks { color-scheme: dark; flex: 1; min-height: 0; overflow-y: auto; position: relative; display: flex; flex-direction: column; }
+.track { flex: 1 1 0; min-height: 74px; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: 172px minmax(0, 1fr) 270px; column-gap: 18px; align-items: center; border-top: 1px solid var(--line); }
+.track h2 { margin: 0 0 7px; font-size: 16px; font-weight: 600; line-height: 1.15; }
+.switches { display: flex; gap: 6px; }
+.switches button { font-size: 13px; padding: 3px 9px 4px; border-radius: 3px; background: var(--panel-dark); color: var(--legend-soft); }
+.switches button:hover:enabled:not([aria-pressed=true]) { color: var(--legend); }
+.switches button[aria-pressed=true] { background: #ffd479; color: #2b2412; }
+.switches .mute[aria-pressed=true] { background: #ee6a50; color: #2a0d07; }
+.wave { align-self: stretch; width: 100%; height: 100%; min-height: 0; display: block; background: var(--well); touch-action: none; }
+.ready .wave { cursor: text; }
+.level { display: grid; grid-template-columns: minmax(0, 1fr) 48px 32px; align-items: center; gap: 8px; }
+.level output { text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; }
+.level .get { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 4px; color: var(--legend-soft); }
+.level .get:hover { color: var(--legend); background: #ffffff1a; }
+.level .get svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+.tracks:not(.ready) .level .get { visibility: hidden; }
+
+/* Фейдер: прорезь и колпачок с риской */
+.fader { -webkit-appearance: none; appearance: none; width: 100%; height: 34px; margin: 0; cursor: pointer; background: linear-gradient(var(--well), var(--well)) center / 100% 6px no-repeat; }
+.track .fader { background:
+  linear-gradient(var(--well), var(--well)) center / 100% 6px no-repeat,
+  linear-gradient(var(--legend-soft), var(--legend-soft)) calc(9px + (100% - 18px) * .66667) center / 2px 24px no-repeat; }
+.fader::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 30px; border-radius: 3px; border: 1px solid #16202899;
+  background: linear-gradient(90deg, transparent 7px, #1b2630 7px 9px, transparent 9px), var(--cap); box-shadow: 0 2px 3px #0f181f80; }
+.fader::-moz-range-thumb { width: 18px; height: 30px; border-radius: 3px; border: 1px solid #16202899;
+  background: linear-gradient(90deg, transparent 7px, #1b2630 7px 9px, transparent 9px), var(--cap); }
+.fader:disabled { cursor: default; opacity: .5; }
+
+.notice { position: absolute; z-index: 1; left: 190px; right: 288px; top: 50%; transform: translateY(-50%); padding: 22px 26px; margin: 0 24px; background: var(--panel); border-radius: 6px; line-height: 1.45; }
+.notice:empty { display: none; }
+.notice strong { display: block; font-size: 23px; font-weight: 600; line-height: 1.2; margin-bottom: 6px; }
+.notice button { margin-top: 14px; padding: 8px 14px; border-radius: 4px; background: var(--panel-dark); }
+.notice button:hover { background: var(--well); }
+
+footer { display: flex; align-items: center; gap: 22px; padding: 14px 0 18px; border-top: 1px solid var(--line); }
+.play { width: 54px; height: 54px; flex: none; border-radius: 50%; background: var(--legend); color: #22303b; display: grid; place-items: center; }
+.play:hover:enabled { background: #fff; }
+.play svg { width: 26px; fill: currentColor; }
+.time { font-size: 21px; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 122px; }
+.master { display: flex; align-items: center; gap: 14px; flex: 1; max-width: 340px; white-space: nowrap; }
+.save { margin-left: auto; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.save span { margin-right: 4px; }
+.save button { padding: 9px 15px; border-radius: 4px; background: var(--panel-dark); }
+.save button:hover:enabled { background: var(--well); }
+
+body.drop::after { content: "Отпустите, чтобы добавить песню"; position: fixed; inset: 12px; z-index: 5; display: grid; place-items: center; font-size: 30px; font-weight: 600; background: #24313cee; border: 3px dashed var(--legend); border-radius: 8px; pointer-events: none; }
+#toast { position: fixed; z-index: 6; bottom: 100px; left: 50%; transform: translateX(-50%); max-width: 520px; padding: 12px 18px; border-radius: 4px; background: #2a0d07; color: #ffe4dc; }
+
+@media (max-width: 1040px) {
+  .track { grid-template-columns: 132px minmax(0, 1fr) 210px; column-gap: 12px; }
+  .notice { left: 144px; right: 222px; margin: 0 10px; }
+  footer { flex-wrap: wrap; gap: 12px 20px; }
+}
+@media (max-width: 760px) {
+  body { height: auto; min-height: 100vh; grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .rail { padding: 12px 16px; } #songs { max-height: 150px; }
+  .desk { padding: 16px 16px 0; } header { flex-wrap: wrap; gap: 4px 20px; }
+  .track { flex: none; grid-template-rows: none; grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 12px 0; }
+  .track > div:first-child { display: flex; justify-content: space-between; align-items: center; } .track h2 { margin: 0; }
+  .wave { height: 52px; } .notice { left: 0; right: 0; top: 90px; transform: none; }
+  .save { margin-left: 0; }
+}
