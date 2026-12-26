@@ -4,7 +4,8 @@ import { FRAMES, SEGMENT, addFromSpectrum, separate, toSpectrum, toWav } from ".
 
 const ORDER = ["drums", "bass", "other", "vocals", "guitar", "piano"];   // порядок выходов модели
 const MODEL = new URL("./model/htdemucs_6s.onnx", import.meta.url).href;
-const MODEL_BYTES = 61400000;
+const RUNTIME = new URL("./vendor/ort-wasm-simd-threaded.asyncify.wasm?v=1.31.1", import.meta.url).href;
+const DOWNLOAD = 61400000 + 28750000;     // оба файла вместе, для процента
 const PEAKS = 1400;
 let session = null, engine = null;
 
@@ -12,31 +13,36 @@ ort.env.wasm.wasmPaths = new URL("./vendor/", import.meta.url).href;
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1)) : 1;
 ort.env.logLevel = "error";
 
-async function loadModel(report) {
+// Скачивает файл один раз и хранит его в браузере; onBytes получает число скачанных байт.
+async function fetchOnce(url, onBytes) {
   let cache = null;
   try {
-    cache = await caches.open("stem-mixer-model-1");
-    const hit = await cache.match(MODEL);
+    cache = await caches.open("stem-mixer-1");
+    const hit = await cache.match(url);
     if (hit) return new Uint8Array(await hit.arrayBuffer());
   } catch { /* хранилище запрещено: просто скачаем */ }
-  const res = await fetch(MODEL);
-  if (!res.ok) throw new Error("Не удалось скачать модель. Проверьте интернет и попробуйте ещё раз.");
-  const total = Number(res.headers.get("Content-Length")) || MODEL_BYTES;
+  const failed = "Не удалось скачать модель. Проверьте интернет и добавьте песню ещё раз.";
   const chunks = [];
   let size = 0;
-  for (const reader = res.body.getReader(); ;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    size += value.length;
-    report(Math.min(1, size / total));
-  }
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    for (const reader = res.body.getReader(); ;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.length;
+      onBytes(size);
+    }
+  } catch { throw new Error(failed); }
   const bytes = new Uint8Array(size);
   let at = 0;
   for (const c of chunks) { bytes.set(c, at); at += c.length; }
-  try { await cache?.put(MODEL, new Response(bytes)); } catch { /* нет места: не страшно */ }
+  try { await cache?.put(url, new Response(bytes)); } catch { /* нет места: не страшно */ }
   return bytes;
 }
+
+const loadModel = (onBytes = () => {}) => fetchOnce(MODEL, onBytes);
 
 async function start(kind, bytes) {
   session = await ort.InferenceSession.create(bytes, { executionProviders: [kind], graphOptimizationLevel: "all" });
@@ -71,17 +77,21 @@ async function run(mix) {
   }
   // Видеокарта ошиблась или ей не хватило памяти: продолжаем на процессоре.
   try { await session.release(); } catch { /* уже закрыта */ }
-  await start("wasm", await loadModel(() => {}));
+  await start("wasm", await loadModel());
   return infer(mix);
 }
 
 async function prepare(report, prefer) {
   if (session) return;
-  const bytes = await loadModel(report);
+  const got = [0, 0];
+  const count = (i) => (size) => { got[i] = size; report(Math.min(1, (got[0] + got[1]) / DOWNLOAD)); };
+  const [bytes, runtime] = await Promise.all([loadModel(count(0)), fetchOnce(RUNTIME, count(1))]);
+  ort.env.wasm.wasmBinary = runtime;
   report(null);
   let gpu = null;
   try { if (prefer !== "wasm") gpu = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }); } catch { /* нет WebGPU */ }
-  if (gpu) {
+  // Эмуляция видеокарты медленнее обычного процессора.
+  if (gpu && !(gpu.info?.isFallbackAdapter ?? gpu.isFallbackAdapter)) {
     try { return await start("webgpu", bytes); } catch (e) { console.warn("WebGPU недоступен:", e); }
   }
   await start("wasm", bytes);
