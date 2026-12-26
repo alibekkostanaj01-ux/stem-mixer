@@ -1,20 +1,34 @@
 // Запускает нейросеть в отдельном потоке, чтобы страница не зависала.
 import * as ort from "./vendor/ort.webgpu.min.mjs";
-import { FRAMES, SEGMENT, addFromSpectrum, separate, toSpectrum, toWav } from "./dsp.js";
+import { FRAMES, SEGMENT, addFromSpectrum, separate, settle, toSpectrum, toWav } from "./dsp.js";
 
-const ORDER = ["drums", "bass", "other", "vocals", "guitar", "piano"];   // порядок выходов модели
-const MODEL = new URL("./model/htdemucs_6s.onnx", import.meta.url).href;
-const RUNTIME = new URL("./vendor/ort-wasm-simd-threaded.asyncify.wasm?v=1.31.1", import.meta.url).href;
-const DOWNLOAD = 61400000 + 28750000;     // оба файла вместе, для процента
+const here = (path) => new URL(path, import.meta.url).href;
+const SONG = {
+  url: here("./model/htdemucs_6s.onnx"), size: 61400000,
+  outputs: ["drums", "bass", "other", "vocals", "guitar", "piano"],      // порядок выходов модели
+};
+// В репозитории лежит только схема этой модели. Веса браузер берёт у источника и сверяет
+// контрольную сумму. То же самое делает guitars.py.
+const GUITARS = {
+  url: here("./model/guitars.onnx"), size: 6600000,
+  outputs: ["lead", "rhythm"],
+  weights: {
+    url: "https://huggingface.co/noblebarkrr/mvsepless_resources/resolve/426e5313ae90bec5840bbe9930217dee1235e36b/htdemucs/demucs4_lead_rhythm_guitar_drypaint.ckpt",
+    size: 109822623, sha256: "946ffd50d7f2fd87e447d880525283e88bd9061e1b428d4f1d380e764d54d618",
+  },
+};
+const RUNTIME = { url: here("./vendor/ort-wasm-simd-threaded.asyncify.wasm?v=1.31.1"), size: 28750000 };
 const PEAKS = 1400;
-let session = null, engine = null;
+let session = null, opened = null, engine = null;
 
-ort.env.wasm.wasmPaths = new URL("./vendor/", import.meta.url).href;
+ort.env.wasm.wasmPaths = here("./vendor/");
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1)) : 1;
 ort.env.logLevel = "error";
 
 // Скачивает файл один раз и хранит его в браузере; onBytes получает число скачанных байт.
-async function fetchOnce(url, onBytes) {
+const kept = new Map();    // то, что не удалось положить в хранилище браузера
+async function fetchOnce({ url, sha256 }, onBytes = () => {}) {
+  if (kept.has(url)) return kept.get(url);
   let cache = null;
   try {
     cache = await caches.open("stem-mixer-1");
@@ -38,15 +52,38 @@ async function fetchOnce(url, onBytes) {
   const bytes = new Uint8Array(size);
   let at = 0;
   for (const c of chunks) { bytes.set(c, at); at += c.length; }
-  try { await cache?.put(url, new Response(bytes)); } catch { /* нет места: не страшно */ }
+  if (sha256) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    if ([...digest].map((b) => b.toString(16).padStart(2, "0")).join("") !== sha256) throw new Error("Файл модели повреждён.");
+  }
+  try { await cache.put(url, new Response(bytes)); } catch { kept.set(url, bytes); }
   return bytes;
 }
 
-const loadModel = (onBytes = () => {}) => fetchOnce(MODEL, onBytes);
-
-async function start(kind, bytes) {
-  session = await ort.InferenceSession.create(bytes, { executionProviders: [kind], graphOptimizationLevel: "all" });
+async function start(kind, model) {
+  const [bytes, weights] = await Promise.all([fetchOnce(model), model.weights && fetchOnce(model.weights)]);
+  session = await ort.InferenceSession.create(bytes, {
+    executionProviders: [kind], graphOptimizationLevel: "all",
+    externalData: weights ? [{ path: "guitars.ckpt", data: weights }] : [],
+  });
+  opened = model;
   engine = kind;
+}
+
+// Держим открытой одну модель: две сразу могут не поместиться в память видеокарты.
+async function close() {
+  const old = session;
+  session = opened = null;
+  try { await old?.release(); } catch { /* уже закрыта */ }
+}
+
+async function open(model) {
+  if (opened === model) return;
+  await close();
+  if (engine === "webgpu") {
+    try { return await start("webgpu", model); } catch (e) { console.warn("WebGPU недоступен:", e); await close(); }
+  }
+  await start("wasm", model);
 }
 
 async function infer(mix) {
@@ -58,7 +95,7 @@ async function infer(mix) {
   const f = await freq.getData(), t = await time.getData();
   freq.dispose(); time.dispose();
   const plane = 4 * 2048 * FRAMES;
-  return ORDER.map((_, s) => {
+  return opened.outputs.map((_, s) => {
     const out = t.slice(s * 2 * SEGMENT, (s + 1) * 2 * SEGMENT);
     addFromSpectrum(f, s * plane, out);
     return out;
@@ -76,38 +113,63 @@ async function run(mix) {
     console.warn("Видеокарта не справилась, считаю на процессоре:", e);
   }
   // Видеокарта ошиблась или ей не хватило памяти: продолжаем на процессоре.
-  try { await session.release(); } catch { /* уже закрыта */ }
-  await start("wasm", await loadModel());
+  const model = opened;
+  await close();
+  await start("wasm", model);
   return infer(mix);
 }
 
+let guitars = false;       // удалось ли скачать модель гитар
+/** Скачивает всё нужное с общим процентом. */
 async function prepare(report, prefer) {
-  if (session) return;
-  const got = [0, 0];
-  const count = (i) => (size) => { got[i] = size; report(Math.min(1, (got[0] + got[1]) / DOWNLOAD)); };
-  const [bytes, runtime] = await Promise.all([loadModel(count(0)), fetchOnce(RUNTIME, count(1))]);
-  ort.env.wasm.wasmBinary = runtime;
+  if (guitars) return;
+  const parts = [RUNTIME, SONG, GUITARS, GUITARS.weights], got = parts.map(() => 0);
+  const total = parts.reduce((sum, p) => sum + p.size, 0);
+  const get = (i) => fetchOnce(parts[i], (size) => {
+    got[i] = size;
+    report(Math.min(1, got.reduce((a, b) => a + b) / total));
+  });
+  const pair = Promise.all([get(2), get(3)]).then(() => true, (e) => { console.warn("Модель гитар недоступна:", e); return false; });
+  const [runtime] = await Promise.all([get(0), get(1)]);
+  guitars = await pair;
   report(null);
+  if (engine) return;
+  ort.env.wasm.wasmBinary = runtime;
   let gpu = null;
   try { if (prefer !== "wasm") gpu = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }); } catch { /* нет WebGPU */ }
   // Эмуляция видеокарты медленнее обычного процессора.
-  if (gpu && !(gpu.info?.isFallbackAdapter ?? gpu.isFallbackAdapter)) {
-    try { return await start("webgpu", bytes); } catch (e) { console.warn("WebGPU недоступен:", e); }
-  }
-  await start("wasm", bytes);
+  engine = gpu && !(gpu.info?.isFallbackAdapter ?? gpu.isFallbackAdapter) ? "webgpu" : "wasm";
 }
 
 self.onmessage = async ({ data }) => {
   try {
     await prepare((value) => postMessage({ type: "download", value }), data.prefer);
-    const stems = await separate(data.left, data.right, ORDER.length, run,
-      (value) => postMessage({ type: "progress", value, engine }));
+    const share = guitars ? 0.5 : 1;        // обе модели считают примерно одинаково долго
+    const step = (from) => (value) => postMessage({ type: "progress", value: from + value * share, engine });
+    await open(SONG);
+    const found = await separate(data.left, data.right, SONG.outputs.length, run, step(0));
+    const stems = Object.fromEntries(SONG.outputs.map((name, s) => [name, found[s]]));
+    let warning = "Гитара осталась одной дорожкой: модель для двух гитар не скачалась. Проверьте интернет и добавьте песню ещё раз.";
+    if (guitars) {
+      try {
+        const whole = stems.guitar;
+        await open(GUITARS);
+        const both = await separate(...whole, 2, run, step(share));
+        settle(whole, both);
+        delete stems.guitar;
+        GUITARS.outputs.forEach((name, s) => { stems[name] = both[s]; });
+        warning = null;
+      } catch (e) {
+        console.warn("Гитары не разделились:", e);
+        warning = "Гитара осталась одной дорожкой: браузеру не хватило памяти, чтобы разделить её на две.";
+      }
+    }
     let top = 0;
-    for (const stem of stems) for (const c of stem) for (let i = 0; i < c.length; i++) top = Math.max(top, Math.abs(c[i]));
+    for (const stem of Object.values(stems)) for (const c of stem) for (let i = 0; i < c.length; i++) top = Math.max(top, Math.abs(c[i]));
     const scale = top > 0.999 ? 0.999 / top : 1;
     const peaks = {}, files = {};
-    ORDER.forEach((name, s) => {
-      const [l, r] = stems[s], n = l.length;
+    for (const name of Object.keys(stems)) {
+      const [l, r] = stems[name], n = l.length;
       peaks[name] = Array.from({ length: PEAKS }, (_, i) => {
         let peak = 0;
         const to = Math.floor(((i + 1) * n) / PEAKS);
@@ -115,9 +177,9 @@ self.onmessage = async ({ data }) => {
         return Math.round(peak * scale * 1000) / 1000;
       });
       files[name] = toWav(l, r, scale);
-      stems[s] = null;
-    });
-    postMessage({ type: "done", peaks, files });
+      delete stems[name];
+    }
+    postMessage({ type: "done", peaks, files, warning });
   } catch (e) {
     postMessage({ type: "error", message: e?.message || String(e) });
   }

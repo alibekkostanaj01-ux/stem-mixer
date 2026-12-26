@@ -2,10 +2,14 @@
 
 В репозиторий включены:
 
-- `docs/model/htdemucs_6s.onnx` – модель htdemucs_6s из [Demucs](https://github.com/facebookresearch/demucs), переведённая в ONNX. MIT License, Copyright (c) Meta Platforms, Inc. and affiliates.
+- `docs/model/htdemucs_6s.onnx` – модель htdemucs_6s из [Demucs](https://github.com/facebookresearch/demucs), переведённая в ONNX. Код Demucs распространяется по MIT License, Copyright (c) Meta Platforms, Inc. and affiliates. Для самих весов модели лицензия точно не определена: автор Demucs [пишет](https://github.com/adefossez/demucs#license), что к `htdemucs_6s`, вероятно, применима CC BY-NC (только некоммерческое использование).
 - `docs/vendor/` – [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1. MIT License, Copyright (c) Microsoft Corporation.
 
-Текст MIT License для обоих компонентов:
+Скачивается при первом запуске, в репозиторий не входит:
+
+- Веса модели HTDemucs4 Lead-Rhythm Guitar, автор Dry Paint Dealer Undr, [со страницы на Hugging Face](https://huggingface.co/noblebarkrr/mvsepless_resources). Лицензия для них не указана. В `docs/model/guitars.onnx` лежит только схема вычислений без весов, она построена из кода Demucs.
+
+Текст MIT License для кода Demucs и для ONNX Runtime Web:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

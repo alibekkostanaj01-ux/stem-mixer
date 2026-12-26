@@ -1,4 +1,4 @@
-"""Разделение песни на инструменты моделью Demucs (htdemucs_6s)."""
+"""Разделение песни на инструменты: сначала Demucs (htdemucs_6s), потом гитара на две."""
 import subprocess
 import threading
 import types
@@ -7,12 +7,16 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-STEMS = ("vocals", "drums", "bass", "guitar", "piano", "other")
+import guitars
+
+# "guitar" есть у песен, где гитара осталась одной дорожкой, "rhythm" и "lead" – у остальных.
+STEMS = ("vocals", "drums", "bass", "guitar", "rhythm", "lead", "piano", "other")
 RATE = 44100
 PEAKS = 1400          # столько столбиков в волне каждой дорожки
-MAX_MINUTES = 15      # дальше браузеру не хватит памяти на шесть дорожек
+MAX_MINUTES = 15      # дальше браузеру не хватит памяти на все дорожки
 
 _model = None
+_guitars = None
 _model_lock = threading.Lock()
 
 
@@ -51,15 +55,30 @@ def _load_model():
         return _model
 
 
-def separate(source: Path, out_dir: Path, on_progress, cancelled: threading.Event) -> dict:
-    """Пишет <дорожка>.flac в out_dir, возвращает длительность и волны."""
+def _load_guitars(on_note, cancelled):
+    """Модель ритм- и главной гитары или None, если её не удалось скачать."""
+    global _guitars
+
+    def report(share):
+        if cancelled.is_set():
+            raise Cancelled
+        on_note(f"Скачиваю модель для двух гитар, {round(share * 100)}%. Это нужно только в первый раз.")
+
+    with _model_lock:
+        if _guitars is None:
+            try:
+                _guitars = guitars.load(guitars.fetch(report))
+            except OSError as exc:
+                print(f"Модель гитар недоступна: {exc}", flush=True)
+            finally:
+                on_note(None)
+        return _guitars
+
+
+def _apply(model, mix, on_progress, cancelled):
+    """Прогоняет запись (2, n) через модель -> (дорожки, 2, n)."""
     import torch
     import demucs.apply
-
-    mix = torch.from_numpy(decode(source))
-    if cancelled.is_set():
-        raise Cancelled
-    model = _load_model()
 
     def track(chunks, **_):
         # Demucs считает кусок в момент, когда его результат запрашивают,
@@ -80,7 +99,31 @@ def separate(source: Path, out_dir: Path, on_progress, cancelled: threading.Even
         out = demucs.apply.apply_model(model, ((mix - mean) / std)[None], shifts=0,
                                        split=True, overlap=0.25, progress=True,
                                        device=device)[0]
-    out = (out * std + mean).cpu().numpy()
+    return (out * std + mean).cpu()
+
+
+def separate(source: Path, out_dir: Path, on_progress, on_note, cancelled: threading.Event) -> dict:
+    """Пишет <дорожка>.flac в out_dir, возвращает длительность, волны и предупреждение."""
+    import torch
+
+    mix = torch.from_numpy(decode(source))
+    if cancelled.is_set():
+        raise Cancelled
+    model, pair = _load_model(), _load_guitars(on_note, cancelled)
+    share = 0.5 if pair else 1.0          # обе модели считают примерно одинаково долго
+    out = _apply(model, mix, lambda v: on_progress(v * share), cancelled)
+    names, warning = list(model.sources), None
+    if pair:
+        at = names.index("guitar")
+        both = _apply(pair, out[at], lambda v: on_progress(share + v * share), cancelled)
+        # Вместе две гитары должны звучать точно как исходная дорожка.
+        both += (out[at] - both.sum(0)) / 2
+        out = torch.cat([out[:at], out[at + 1:], both])
+        names = names[:at] + names[at + 1:] + list(guitars.SOURCES)
+    else:
+        warning = ("Гитара осталась одной дорожкой: модель для двух гитар не скачалась. "
+                   "Проверьте интернет и добавьте песню ещё раз.")
+    out = out.numpy()
 
     # Одна дорожка может быть громче предела. Уменьшаем все одинаково,
     # чтобы баланс между инструментами не изменился.
@@ -89,20 +132,18 @@ def separate(source: Path, out_dir: Path, on_progress, cancelled: threading.Even
         out *= 0.999 / peak
 
     peaks = {}
-    for name in STEMS:
-        stem = out[model.sources.index(name)]
+    for name, stem in zip(names, out):
         sf.write(out_dir / f"{name}.flac", stem.T, RATE, subtype="PCM_16")
         env = np.abs(stem).max(0)
         edges = np.linspace(0, env.size, PEAKS, endpoint=False).astype(int)
         peaks[name] = [round(float(v), 3) for v in np.maximum.reduceat(env, edges)]
-    return {"duration": out.shape[-1] / RATE, "peaks": peaks}
+    return {"duration": out.shape[-1] / RATE, "peaks": peaks, "warning": warning}
 
 
 def mixdown(folder: Path, gains: dict) -> np.ndarray:
-    """Сводит дорожки с заданной громкостью в (n, 2)."""
+    """Сводит дорожки песни в (n, 2). gains: громкость каждой её дорожки."""
     mix = None
-    for name in STEMS:
-        gain = gains.get(name, 1.0)
+    for name, gain in gains.items():
         if mix is not None and gain == 0:
             continue
         data, _ = sf.read(folder / f"{name}.flac", dtype="float32", always_2d=True)

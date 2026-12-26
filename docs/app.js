@@ -3,7 +3,9 @@ const TRACKS = [
   { id: "vocals", name: "Вокал", color: "#f0ebdd" },
   { id: "drums", name: "Ударные", color: "#ee6a50" },
   { id: "bass", name: "Бас", color: "#f4b942" },
-  { id: "guitar", name: "Гитара", color: "#79bfe6" },
+  { id: "guitar", name: "Гитара", color: "#79bfe6" },     // если гитара осталась одной дорожкой
+  { id: "rhythm", name: "Ритм-гитара", color: "#79bfe6" },
+  { id: "lead", name: "Главная гитара", color: "#a9b4f5" },
   { id: "piano", name: "Пианино", color: "#8fce9c" },
   { id: "other", name: "Синтезатор и\u00a0остальное", color: "#dc9acb" },
 ];
@@ -18,6 +20,9 @@ let loadToken = 0;       // отсекает ответы для уже закр
 let mix = freshMix();
 let polling = 0;
 let uploads = 0;
+
+// Дорожки открытой песни. Пока песни нет, показываем полный набор с двумя гитарами.
+const shown = () => TRACKS.filter((t) => (loaded ? t.id in loaded.peaks : t.id !== "guitar"));
 
 function freshMix() {
   return Object.fromEntries(TRACKS.map((t) => [t.id, { volume: 100, mute: false, solo: false }]));
@@ -52,7 +57,7 @@ const audio = {
     if (this.buffers !== buffers || this.playing) return;
     if (this.offset >= loaded.duration - 0.05) this.offset = 0;
     this.startedAt = this.ctx.currentTime + 0.03;
-    this.sources = TRACKS.map((t) => {
+    this.sources = shown().map((t) => {
       const source = this.ctx.createBufferSource();
       source.buffer = this.buffers[t.id];
       source.connect(this.gains[t.id]);
@@ -94,7 +99,7 @@ const audio = {
 };
 
 function gainOf(id) {
-  const anySolo = TRACKS.some((t) => mix[t.id].solo);
+  const anySolo = shown().some((t) => mix[t.id].solo);
   const m = mix[id];
   return m.mute || (anySolo && !m.solo) ? 0 : m.volume / 100;
 }
@@ -118,7 +123,7 @@ for (const t of TRACKS) {
   const plain = t.name.replace("\u00a0", " ");
   Object.assign(t, {
     mute: row.querySelector(".mute"), solo: row.querySelector(".solo"),
-    canvas: row.querySelector("canvas"), fader: row.querySelector(".fader"),
+    row, canvas: row.querySelector("canvas"), fader: row.querySelector(".fader"),
     out: row.querySelector("output"), link: row.querySelector(".get"),
   });
   t.fader.setAttribute("aria-label", `Громкость: ${plain}`);
@@ -167,7 +172,9 @@ function change(id, patch) {
 }
 
 function showMix() {
+  const visible = shown();
   for (const t of TRACKS) {
+    t.row.hidden = !visible.includes(t);
     const m = mix[t.id];
     if (Number(t.fader.value) !== m.volume) t.fader.value = m.volume;
     t.out.textContent = `${m.volume}%`;
@@ -182,7 +189,7 @@ function showMix() {
 function draw() {
   const song = songs.find((s) => s.id === current);
   const at = loaded ? audio.position / loaded.duration : 0;
-  for (const t of TRACKS) {
+  for (const t of shown()) {
     const c = t.canvas, ratio = devicePixelRatio || 1;
     const w = c.clientWidth, h = c.clientHeight;
     if (!w || !h) continue;
@@ -364,12 +371,14 @@ async function load(song) {
   try {
     const data = await backend.open(song.id);
     if (token !== loadToken) return;
-    const top = Math.max(0.05, ...TRACKS.map((t) => Math.max(...data.peaks[t.id])));
+    const top = Math.max(0.05, ...Object.values(data.peaks).map((p) => Math.max(...p)));
     loaded = { id: song.id, duration: data.duration, peaks: data.peaks, top };
+    showMix();
     show();
+    if (song.warning) toast(song.warning);
     audio.init();
     const buffers = {};
-    await Promise.all(TRACKS.map(async (t) => {
+    await Promise.all(shown().map(async (t) => {
       const file = await backend.stem(song.id, t.id);
       if (!file) throw new Error("Файлы песни не открылись. Удалите её и добавьте заново.");
       buffers[t.id] = await audio.ctx.decodeAudioData(await file.arrayBuffer());
@@ -447,7 +456,7 @@ document.querySelectorAll("[data-mix]").forEach((button) => {
   button.hidden = !backend.formats.includes(format);
   button.onclick = async () => {
     const { id } = loaded, { name } = songs.find((s) => s.id === id), label = button.textContent;
-    const gains = Object.fromEntries(TRACKS.map((t) => [t.id, Number(gainOf(t.id).toFixed(2))]));
+    const gains = Object.fromEntries(shown().map((t) => [t.id, Number(gainOf(t.id).toFixed(2))]));
     button.dataset.busy = "1";
     button.disabled = true;
     button.textContent = "Свожу…";

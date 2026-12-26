@@ -132,6 +132,17 @@ export async function separate(left, right, sources, run, onProgress) {
   return stems;
 }
 
+/** Делит остаток поровну, чтобы части вместе звучали точно как целая дорожка. */
+export function settle(whole, parts) {
+  for (let c = 0; c < whole.length; c++) {
+    for (let i = 0; i < whole[c].length; i++) {
+      let rest = whole[c][i];
+      for (const p of parts) rest -= p[c][i];
+      for (const p of parts) p[c][i] += rest / parts.length;
+    }
+  }
+}
+
 /** Стерео 16 бит в файл WAV. */
 export function toWav(left, right, scale = 1) {
   const n = left.length, buffer = new ArrayBuffer(44 + n * 4), view = new DataView(buffer);

@@ -28,7 +28,8 @@ SONGS = HERE / "songs"
 MAX_UPLOAD = 1024 ** 3
 MAX_GAIN = 1.5
 TITLES = {"vocals": "вокал", "drums": "ударные", "bass": "бас",
-          "guitar": "гитара", "piano": "пианино", "other": "синтезатор и остальное"}
+          "guitar": "гитара", "rhythm": "ритм-гитара", "lead": "главная гитара",
+          "piano": "пианино", "other": "синтезатор и остальное"}
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/backend.js": ("backend-local.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
@@ -42,6 +43,8 @@ class Song:
         self.started = None
         self.error = None
         self.duration = None
+        self.note = None            # чем занята программа, кроме самого деления
+        self.warning = None
         self.cancel = threading.Event()
 
     @property
@@ -60,7 +63,8 @@ class Song:
         if self.status == "working" and self.started and self.progress > 0.03:
             eta = (time.time() - self.started) * (1 - self.progress) / self.progress
         return {"id": self.id, "name": self.name, "status": self.status, "eta": eta,
-                "progress": self.progress, "error": self.error, "duration": self.duration}
+                "progress": self.progress, "error": self.error, "duration": self.duration,
+                "note": self.note, "warning": self.warning}
 
 
 songs: dict[str, Song] = {}
@@ -99,10 +103,14 @@ def worker():
                 song.started = song.started or time.time()
                 song.progress = value
 
-            result = separate(song.folder / "source", song.folder, progress, song.cancel)
+            def note(text):
+                song.note = text
+
+            result = separate(song.folder / "source", song.folder, progress, note, song.cancel)
             if song.cancel.is_set():
                 raise Cancelled
             song.duration = result["duration"]
+            song.warning = result["warning"]
             song.save(status="ready", peaks=result["peaks"])
             song.status = "ready"
             (song.folder / "source").unlink(missing_ok=True)
@@ -212,7 +220,8 @@ class Handler(BaseHTTPRequestHandler):
         if ext == "flac":
             return self.fail(404, "Микс доступен в MP3 и WAV")
         try:
-            gains = {s: float(query[s][0]) for s in STEMS if s in query}
+            names = json.loads((song.folder / "song.json").read_text("utf-8"))["peaks"]
+            gains = {s: float(query.get(s, ["1"])[0]) for s in names}
         except ValueError:
             return self.fail(400, "Неверная громкость")
         if not all(math.isfinite(g) and 0 <= g <= MAX_GAIN for g in gains.values()):

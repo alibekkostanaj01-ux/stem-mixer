@@ -84,7 +84,7 @@ const backend = (() => {
         worker.onerror = () => { worker = null; no(new Error("Браузеру не хватило памяти или он слишком старый. Попробуйте свежий Chrome или Edge на компьютере.")); };
         worker.onmessage = ({ data }) => {
           if (data.type === "download") {
-            song.note = data.value === null ? "Запускаю модель." : `Скачиваю модель, ${Math.round(data.value * 100)}%. Это нужно только в первый раз.`;
+            song.note = data.value === null ? "Запускаю модель." : `Скачиваю модели, ${Math.round(data.value * 100)}%. Это нужно только в первый раз.`;
           } else if (data.type === "progress") {
             song.note = null;
             song.started ??= Date.now();
@@ -97,7 +97,7 @@ const backend = (() => {
       });
       song.note = "Сохраняю дорожки.";
       await write(song.id, { id: song.id, name: song.name, created: song.created, duration, peaks: result.peaks }, result.files);
-      if (songs.has(song.id)) Object.assign(song, { duration, status: "ready", note: null, took: Date.now() - song.started });
+      if (songs.has(song.id)) Object.assign(song, { duration, status: "ready", warning: result.warning, note: null, took: Date.now() - song.started });
       else await erase(song.id);
     } catch (e) {
       song.status = "error";
@@ -110,7 +110,7 @@ const backend = (() => {
   const view = (s) => {
     const eta = s.status === "working" && s.started && s.progress > 0.03
       ? ((Date.now() - s.started) / 1000) * (1 - s.progress) / s.progress : null;
-    return { id: s.id, name: s.name, status: s.status, progress: s.progress, error: s.error, duration: s.duration, note: s.note, eta };
+    return { id: s.id, name: s.name, status: s.status, progress: s.progress, error: s.error, duration: s.duration, note: s.note, warning: s.warning, eta };
   };
 
   /* --- страница и потоки ---
