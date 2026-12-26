@@ -1,4 +1,8 @@
-"""Разделение песни на инструменты: сначала Demucs (htdemucs_6s), потом гитара на две."""
+"""Разделение песни на инструменты, потом гитары на две.
+
+На инструменты делит Demucs (htdemucs_6s) или, в режиме «Высокое качество»,
+более медленная BS-RoFormer SW из roformer.py.
+"""
 import subprocess
 import threading
 import types
@@ -102,20 +106,62 @@ def _apply(model, mix, on_progress, cancelled):
     return (out * std + mean).cpu()
 
 
-def separate(source: Path, out_dir: Path, on_progress, on_note, cancelled: threading.Event) -> dict:
+def _separate_high(mix, on_progress, on_note, cancelled):
+    """Делит запись (2, n) медленной моделью -> (дорожки, 2, n)."""
+    import roformer
+
+    def report(share):
+        if cancelled.is_set():
+            raise Cancelled
+        on_note(f"Скачиваю модель высокого качества, {round(share * 100)}%. Это нужно только в первый раз.")
+
+    def step(share):
+        if cancelled.is_set():
+            raise Cancelled
+        on_progress(share)
+
+    try:
+        path = roformer.fetch(report)
+    except OSError as exc:
+        print(f"Модель высокого качества недоступна: {exc}", flush=True)
+        raise SongError("Модель высокого качества не скачалась. Проверьте интернет и свободное место "
+                        "на диске (нужно 353 МБ) или выберите «Быстро» и добавьте песню ещё раз.")
+    finally:
+        on_note(None)
+    try:
+        # Модель занимает 700 МБ, поэтому между песнями в памяти её не держим.
+        return roformer.separate(roformer.load(path), mix, step)
+    except (MemoryError, RuntimeError) as exc:
+        if isinstance(exc, MemoryError) or "memory" in str(exc):
+            raise SongError("Не хватило памяти для высокого качества. Закройте другие программы "
+                            "или выберите «Быстро» и добавьте песню ещё раз.")
+        raise
+
+
+def separate(source: Path, out_dir: Path, on_progress, on_note, cancelled: threading.Event,
+             high: bool = False) -> dict:
     """Пишет <дорожка>.flac в out_dir, возвращает длительность, волны и предупреждение."""
     import torch
 
     mix = torch.from_numpy(decode(source))
     if cancelled.is_set():
         raise Cancelled
-    model, pair = _load_model(), _load_guitars(on_note, cancelled)
-    share = 0.5 if pair else 1.0          # обе модели считают примерно одинаково долго
-    out = _apply(model, mix, lambda v: on_progress(v * share), cancelled)
-    names, warning = list(model.sources), None
+    pair = _load_guitars(on_note, cancelled)
+    # Какую часть времени занимает первая модель: быстрая считает столько же, сколько
+    # модель гитар, а медленная намного дольше.
+    share = (0.9 if high else 0.5) if pair else 1.0
+    if high:
+        import roformer
+        out = _separate_high(mix, lambda v: on_progress(v * share), on_note, cancelled)
+        names = list(roformer.SOURCES)
+    else:
+        model = _load_model()
+        out = _apply(model, mix, lambda v: on_progress(v * share), cancelled)
+        names = list(model.sources)
+    warning = None
     if pair:
         at = names.index("guitar")
-        both = _apply(pair, out[at], lambda v: on_progress(share + v * share), cancelled)
+        both = _apply(pair, out[at], lambda v: on_progress(share + v * (1 - share)), cancelled)
         # Вместе две гитары должны звучать точно как исходная дорожка.
         both += (out[at] - both.sum(0)) / 2
         out = torch.cat([out[:at], out[at + 1:], both])

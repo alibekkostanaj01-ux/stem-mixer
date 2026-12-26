@@ -27,6 +27,7 @@ WEB = HERE / "docs"       # та же страница, что и на сайт�
 SONGS = HERE / "songs"
 MAX_UPLOAD = 1024 ** 3
 MAX_GAIN = 1.5
+HIGH_MARK = " (высокое качество)"      # по этой приписке их отличает и backend-local.js
 TITLES = {"vocals": "вокал", "drums": "ударные", "bass": "бас",
           "guitar": "гитара", "rhythm": "ритм-гитара", "lead": "главная гитара",
           "piano": "пианино", "other": "синтезатор и остальное"}
@@ -38,8 +39,9 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 
 class Song:
-    def __init__(self, sid, name, created):
+    def __init__(self, sid, name, created, high=False):
         self.id, self.name, self.created = sid, name, created
+        self.high = high            # делить медленной моделью
         self.status = "queued"      # queued | working | ready | error
         self.progress = 0.0
         self.started = None
@@ -55,7 +57,7 @@ class Song:
 
     def save(self, **extra):
         data = {"name": self.name, "created": self.created, "status": self.status,
-                "error": self.error, "duration": self.duration, **extra}
+                "error": self.error, "duration": self.duration, "high": self.high, **extra}
         tmp = self.folder / "song.tmp"
         tmp.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
         tmp.replace(self.folder / "song.json")
@@ -82,7 +84,7 @@ def load_library():
             data = json.loads((folder / "song.json").read_text("utf-8"))
         except (OSError, ValueError):
             continue
-        song = Song(folder.name, data["name"], data["created"])
+        song = Song(folder.name, data["name"], data["created"], data.get("high", False))
         song.status, song.error, song.duration = data["status"], data["error"], data["duration"]
         found.append(song)
     for song in sorted(found, key=lambda s: s.created):
@@ -108,7 +110,8 @@ def worker():
             def note(text):
                 song.note = text
 
-            result = separate(song.folder / "source", song.folder, progress, note, song.cancel)
+            result = separate(song.folder / "source", song.folder, progress, note,
+                              song.cancel, song.high)
             if song.cancel.is_set():
                 raise Cancelled
             song.duration = result["duration"]
@@ -251,7 +254,8 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < size <= MAX_UPLOAD:
             return self.fail(413, "Файл пустой или больше 1 ГБ")
         name = Path(unquote(self.headers.get("X-File-Name", ""))).stem or "Без названия"
-        song = Song(uuid.uuid4().hex[:12], name[:150], time.time())
+        high = self.headers.get("X-Quality") == "high"
+        song = Song(uuid.uuid4().hex[:12], name[:150] + (HIGH_MARK if high else ""), time.time(), high)
         song.folder.mkdir(parents=True)
         left = size
         with open(song.folder / "source", "wb") as f:
