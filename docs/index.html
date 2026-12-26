@@ -20,7 +20,14 @@
   <header>
     <h1 id="title">Микшер инструментов</h1>
     <button id="reset" class="plain" disabled>Вернуть исходную громкость</button>
+    <button id="chordtoggle" class="toggle" aria-pressed="true">Аккорды</button>
   </header>
+
+  <section class="chords" id="chords" aria-label="Аккорды ритм-гитары" hidden>
+    <div class="chord-side"><h2>Аккорды</h2><div class="chord-now"></div></div>
+    <div class="lane"><div class="strip"></div><div class="chord-hint" role="status"></div></div>
+    <div class="shapes"><div class="shape"></div><div class="shape next"></div></div>
+  </section>
 
   <section class="tracks" id="tracks">
     <div class="notice" id="notice" role="status"></div>
@@ -43,6 +50,7 @@
 </main>
 <div id="toast" role="alert" hidden></div>
 <script src="backend.js"></script>
+<script src="chordpanel.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

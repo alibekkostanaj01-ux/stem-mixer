@@ -229,6 +229,7 @@ function draw() {
     g.fillStyle = "#fff";
     g.fillRect(clamp(at * w - 1, 0, w - 2), 0, 2, h);
   }
+  if (loaded) chordPanel.draw(audio.position);
   $("time").textContent = loaded ? `${clock(audio.position)} / ${clock(loaded.duration)}` : "0:00 / 0:00";
 }
 
@@ -352,6 +353,7 @@ let tokens = 0;
 function select(id) {
   if (id === current && id !== null) return;
   audio.unload();
+  chordPanel.clear();
   current = id;
   loaded = null;
   loadToken = 0;
@@ -386,6 +388,7 @@ async function load(song) {
     if (token !== loadToken) return;
     audio.buffers = buffers;
     show();
+    chordPanel.open(song.id, buffers);
   } catch (e) {
     if (token === loadToken) toast(e.message);
   }
@@ -502,7 +505,9 @@ addEventListener("drop", (e) => {
   document.body.classList.remove("drop");
   if (e.dataTransfer.files.length) add([...e.dataTransfer.files]);
 });
-new ResizeObserver(draw).observe($("tracks"));
+chordPanel.onseek((seconds) => audio.seek(seconds));
+chordPanel.onshow = draw;
+new ResizeObserver(() => { chordPanel.resize(); draw(); }).observe($("tracks"));
 
 showMix();
 refresh();

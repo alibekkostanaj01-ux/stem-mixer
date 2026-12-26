@@ -31,6 +31,8 @@ TITLES = {"vocals": "вокал", "drums": "ударные", "bass": "бас",
           "guitar": "гитара", "rhythm": "ритм-гитара", "lead": "главная гитара",
           "piano": "пианино", "other": "синтезатор и остальное"}
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/chordpanel.js": ("chordpanel.js", "text/javascript"),
+          "/chords.js": ("chords.js", "text/javascript"), "/dsp.js": ("dsp.js", "text/javascript"),
           "/backend.js": ("backend-local.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 

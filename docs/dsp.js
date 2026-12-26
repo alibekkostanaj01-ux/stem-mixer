@@ -17,8 +17,8 @@ for (let i = 0; i < N / 2; i++) {
   sin[i] = Math.sin((2 * Math.PI * i) / N);
 }
 
-// Комплексное БПФ на месте; sign = -1 прямое, +1 обратное без деления на N.
-function fft(re, im, sign) {
+// Комплексное БПФ на месте для 4096 отсчётов; sign = -1 прямое, +1 обратное без деления на N.
+export function fft(re, im, sign) {
   for (let i = 0; i < N; i++) {
     const j = reversed[i];
     if (j > i) {
